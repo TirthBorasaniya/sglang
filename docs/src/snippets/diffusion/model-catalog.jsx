@@ -35,6 +35,7 @@ export const DiffusionModelCatalog = ({ category }) => {
       name: "FLUX",
       modelIds: [
         "black-forest-labs/FLUX.1-dev",
+        "black-forest-labs/FLUX.1-Kontext-dev",
         "black-forest-labs/FLUX.2-dev",
         "black-forest-labs/FLUX.2-dev-NVFP4",
         "black-forest-labs/FLUX.2-klein-4B",

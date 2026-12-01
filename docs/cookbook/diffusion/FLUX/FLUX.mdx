@@ -24,13 +24,14 @@ Follow the [SGLang Diffusion installation guide](/docs/sglang-diffusion/installa
 
 ## 2. Model capabilities
 
-[FLUX](https://blackforestlabs.ai/) is Black Forest Labs' rectified-flow image model family. [FLUX.1-dev](https://huggingface.co/black-forest-labs/FLUX.1-dev) is the smaller 12B text-to-image checkpoint; [FLUX.2-dev](https://huggingface.co/black-forest-labs/FLUX.2-dev) is a 32B model that adds instruction-based editing plus single- and multi-reference composition.
+[FLUX](https://blackforestlabs.ai/) is Black Forest Labs' rectified-flow image model family. [FLUX.1-dev](https://huggingface.co/black-forest-labs/FLUX.1-dev) is the smaller 12B text-to-image checkpoint; [FLUX.1-Kontext-dev](https://huggingface.co/black-forest-labs/FLUX.1-Kontext-dev) is the same 12B architecture trained for instruction-based editing of one reference image; [FLUX.2-dev](https://huggingface.co/black-forest-labs/FLUX.2-dev) is a 32B model that adds instruction-based editing plus single- and multi-reference composition.
 
-FLUX is a strong default when prompt adherence, polished image quality, or reference consistency matters. The tradeoff is deployment weight: FLUX.2 needs substantially more memory than FLUX.1, and the dev checkpoints use the FLUX non-commercial license, so review the model license before production use.
+FLUX is a strong default when prompt adherence, polished image quality, or reference consistency matters. The tradeoff is deployment weight: FLUX.2 needs substantially more memory than FLUX.1, and the dev checkpoints use the FLUX non-commercial license, so review the model license before production use. Each checkpoint is gated on its own Hugging Face page: accepting the FLUX.1-dev license does not grant access to FLUX.1-Kontext-dev.
 
 | Checkpoint | Best fit | Main limitation |
 | --- | --- | --- |
 | `black-forest-labs/FLUX.1-dev` | High-quality text-to-image with the lighter FLUX deployment | No native multi-reference editing path |
+| `black-forest-labs/FLUX.1-Kontext-dev` | Instruction-based editing of one reference image with the 12B FLUX.1 deployment | One reference image per request |
 | `black-forest-labs/FLUX.2-dev` | Text-to-image, editing, and reference-guided composition in one model | 32B model with a larger memory footprint |
 
 ## 3. Model Deployment
@@ -249,6 +250,30 @@ sglang generate \
 ```
 
 Keep the weight moderate. On top of the distilled guidance, CFG over-exposes FLUX.1-dev in diffusers as well as in SGLang: at 1024x1024 and 28 steps, about 45% of pixels clip to 0 or 255 at a weight of 4, and 8-15% at 1.5-2.
+
+### 4.3 Edit an Image with FLUX.1-Kontext-dev
+
+Serve the checkpoint with `sglang serve --model-path black-forest-labs/FLUX.1-Kontext-dev`, then send one reference image and an editing instruction to the edits endpoint. The reference is resized to the closest of Kontext's preferred resolutions (from 672x1568 to 1568x672), and the output takes that size unless the request sets `size`. Requests default to 28 steps; as with FLUX.1-dev, the guidance embedding comes from the server's `--embedded-cfg-scale` (3.5).
+
+```python Example
+import base64
+from openai import OpenAI
+
+client = OpenAI(api_key="EMPTY", base_url="http://localhost:30000/v1")
+
+response = client.images.edit(
+    model="black-forest-labs/FLUX.1-Kontext-dev",
+    image=open("input.png", "rb"),
+    prompt="Add a red scarf to the cat",
+    n=1,
+    response_format="b64_json",
+)
+
+# Save the edited image
+image_bytes = base64.b64decode(response.data[0].b64_json)
+with open("output.png", "wb") as f:
+    f.write(image_bytes)
+```
 
 ## 5. Benchmark
 

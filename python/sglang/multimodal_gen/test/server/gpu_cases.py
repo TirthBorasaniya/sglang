@@ -401,6 +401,10 @@ ONE_GPU_CASES: list[DiffusionTestCase] = [
         DiffusionServerArgs(model_path=DEFAULT_FLUX_2_DEV_MODEL_NAME_FOR_TEST),
     ),
     DiffusionTestCase(
+        "flux_1_kontext_ti2i",
+        DiffusionServerArgs(model_path="black-forest-labs/FLUX.1-Kontext-dev"),
+    ),
+    DiffusionTestCase(
         "flux_2_t2i_customized_vae_path",
         DiffusionServerArgs(
             model_path=DEFAULT_FLUX_2_DEV_MODEL_NAME_FOR_TEST,

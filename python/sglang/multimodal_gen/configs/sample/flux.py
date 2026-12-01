@@ -20,6 +20,12 @@ class FluxSamplingParams(SamplingParams):
 
 
 @dataclass
+class FluxKontextSamplingParams(FluxSamplingParams):
+    # diffusers FluxKontextPipeline default
+    num_inference_steps: int = 28
+
+
+@dataclass
 class Flux2SamplingParams(FluxSamplingParams):
     guidance_scale: float = 4.0
 

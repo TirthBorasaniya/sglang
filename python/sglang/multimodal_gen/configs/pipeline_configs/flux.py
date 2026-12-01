@@ -323,6 +323,100 @@ class FluxPipelineConfig(ImagePipelineConfig):
         }
 
 
+# (width, height) buckets Kontext was trained on, copied from diffusers
+# pipeline_flux_kontext.PREFERRED_KONTEXT_RESOLUTIONS.
+PREFERRED_KONTEXT_RESOLUTIONS = [
+    (672, 1568),
+    (688, 1504),
+    (720, 1456),
+    (752, 1392),
+    (800, 1328),
+    (832, 1248),
+    (880, 1184),
+    (944, 1104),
+    (1024, 1024),
+    (1104, 944),
+    (1184, 880),
+    (1248, 832),
+    (1328, 800),
+    (1392, 752),
+    (1456, 720),
+    (1504, 688),
+    (1568, 672),
+]
+
+
+@dataclass
+class FluxKontextPipelineConfig(FluxPipelineConfig):
+    """FLUX.1 with the reference image's tokens appended to the target's."""
+
+    task_type: ModelTaskType = ModelTaskType.TI2I
+
+    def calculate_condition_image_size(self, image, width, height):
+        multiple_of = self.vae_config.arch_config.vae_scale_factor * 2
+        # diffusers takes the aspect ratio after rounding down to the multiple.
+        aspect_ratio = (width // multiple_of) / (height // multiple_of)
+        _, width, height = min(
+            (abs(aspect_ratio - w / h), w, h) for w, h in PREFERRED_KONTEXT_RESOLUTIONS
+        )
+        return width // multiple_of * multiple_of, height // multiple_of * multiple_of
+
+    def output_size_condition_image(self, images):
+        # Every reference token takes position index 1, so a second image would
+        # overlap the first; diffusers and BFL also take a single image.
+        if len(images) != 1:
+            raise ValueError(
+                f"FLUX.1 Kontext takes one reference image, got {len(images)}."
+            )
+        return images[0]
+
+    def preprocess_vae_encode(self, image, vae):
+        # AutoencoderKL is a 2D VAE; drop the frame dim ImageVAEEncodingStage adds.
+        if image.dim() == 5 and image.shape[2] == 1:
+            image = image.squeeze(2)
+        return image
+
+    def postprocess_image_latent(self, latent_condition, batch):
+        # Pack on the reference's own grid, which can differ from the output size.
+        _, num_channels_latents, height, width = latent_condition.shape
+        packed = pack_latents_2x2(
+            latent_condition, 1, num_channels_latents, height, width
+        )
+        return packed.repeat(batch.batch_size, 1, 1)
+
+    def prepare_condition_image_latent_ids(self, image_latents, batch):
+        _, _, height, width = image_latents[0].shape
+        vae_scale_factor = self.vae_config.arch_config.vae_scale_factor
+        ids = self._prepare_latent_image_ids(
+            original_height=height * vae_scale_factor,
+            original_width=width * vae_scale_factor,
+            device=image_latents[0].device,
+        )
+        ids[:, 0] = 1
+        batch.condition_image_latent_ids = ids
+
+    def get_freqs_cis(
+        self, prompt_embeds, width, height, device, rotary_emb, batch, txt_seq_lens
+    ):
+        cos, sin = super().get_freqs_cis(
+            prompt_embeds, width, height, device, rotary_emb, batch, txt_seq_lens
+        )
+        if batch.image_latent is None:
+            return cos, sin
+        # Reference tokens follow the target tokens and are SP-sharded on their own,
+        # like their latents in DenoisingStage._preprocess_sp_latents.
+        cond_cos, cond_sin = rotary_emb.forward(
+            batch.condition_image_latent_ids.to(device)
+        )
+        cond_cos = shard_rotary_emb_for_sp(cond_cos).to(device=device)
+        cond_sin = shard_rotary_emb_for_sp(cond_sin).to(device=device)
+        return torch.cat([cos, cond_cos], dim=0), torch.cat([sin, cond_sin], dim=0)
+
+    def slice_noise_pred(self, noise, latents):
+        # Drop the predictions over the appended reference tokens.
+        return noise[:, : latents.size(1)]
+
+
 def _prepare_latent_ids(
     latents: torch.Tensor,  # (B, C, H, W)
 ):
@@ -913,6 +1007,7 @@ def register():
         Flux2KleinBaseSamplingParams,
         Flux2KleinSamplingParams,
         Flux2SamplingParams,
+        FluxKontextSamplingParams,
         FluxSamplingParams,
     )
     from sglang.multimodal_gen.registry import register_configs
@@ -924,6 +1019,13 @@ def register():
             "black-forest-labs/FLUX.1-dev",
         ],
         model_detectors=[lambda hf_id: "flux.1" in hf_id.lower()],
+    )
+    register_configs(
+        sampling_param_cls=FluxKontextSamplingParams,
+        pipeline_config_cls=FluxKontextPipelineConfig,
+        hf_model_paths=[
+            "black-forest-labs/FLUX.1-Kontext-dev",
+        ],
     )
     register_configs(
         sampling_param_cls=Flux2KleinSamplingParams,
