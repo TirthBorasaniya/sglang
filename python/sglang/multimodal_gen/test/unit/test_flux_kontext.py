@@ -104,8 +104,8 @@ class TestKontextSequenceLayout(unittest.TestCase):
             ],
             prompt_seq_lens=[[77], [text_len]],
             negative_prompt_seq_lens=[[77], [text_len]],
-            pooled_embeds=None,
-            neg_pooled_embeds=None,
+            pooled_embeds=[torch.randn(1, 8)],
+            neg_pooled_embeds=[torch.randn(1, 8)],
             extra={},
             image_latent=None,
         )
